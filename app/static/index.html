@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Distillation Soft Sensor &mdash; Live Purity Estimator</title>
+<style>
+  :root{
+    --bg:#0b1018; --panel:#121a26; --panel2:#0e1620; --edge:#1f2c3d;
+    --txt:#e6edf5; --muted:#8aa0b8; --accent:#34d3ff; --good:#3ddc84;
+    --warn:#ffb454; --bad:#ff5d6c; --lab:#b78cff;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(1200px 700px at 70% -10%,#13202f,#0b1018);
+       color:var(--txt);font-family:"Segoe UI",Roboto,Helvetica,Arial,sans-serif;}
+  header{padding:18px 26px;border-bottom:1px solid var(--edge);
+         display:flex;align-items:center;gap:14px;background:rgba(11,16,24,.6)}
+  header h1{font-size:18px;margin:0;font-weight:600;letter-spacing:.3px}
+  header .tag{font-size:11px;color:var(--muted);border:1px solid var(--edge);
+              padding:3px 8px;border-radius:20px}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--good);
+       box-shadow:0 0 10px var(--good);animation:pulse 1.6s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+  .wrap{display:grid;grid-template-columns:320px 1fr 360px;gap:18px;padding:18px 26px}
+  .panel{background:linear-gradient(180deg,var(--panel),var(--panel2));
+         border:1px solid var(--edge);border-radius:14px;padding:18px}
+  .panel h2{font-size:12px;text-transform:uppercase;letter-spacing:1.3px;
+            color:var(--muted);margin:0 0 14px}
+  /* sliders */
+  .ctrl{margin-bottom:18px}
+  .ctrl label{display:flex;justify-content:space-between;font-size:13px;margin-bottom:7px}
+  .ctrl label b{color:var(--accent);font-variant-numeric:tabular-nums}
+  input[type=range]{width:100%;-webkit-appearance:none;height:5px;border-radius:4px;
+    background:#243447;outline:none}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:17px;height:17px;
+    border-radius:50%;background:var(--accent);cursor:pointer;box-shadow:0 0 8px var(--accent)}
+  .hint{font-size:11px;color:var(--muted);margin-top:3px}
+  /* tower */
+  .towerwrap{display:flex;justify-content:center}
+  svg{max-width:100%}
+  /* readouts */
+  .reado{display:flex;flex-direction:column;gap:14px}
+  .gauge{background:#0a1019;border:1px solid var(--edge);border-radius:12px;padding:16px 18px}
+  .gauge .k{font-size:11px;text-transform:uppercase;letter-spacing:1px;color:var(--muted)}
+  .gauge .v{font-size:40px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.05}
+  .gauge .u{font-size:14px;color:var(--muted);font-weight:500}
+  .soft .v{color:var(--accent)}
+  .lab  .v{color:var(--lab)}
+  .err  .v{font-size:26px}
+  .row{display:flex;gap:12px}
+  .row .gauge{flex:1}
+  .sens{display:flex;gap:8px;margin-top:6px}
+  .chip{flex:1;background:#0a1019;border:1px solid var(--edge);border-radius:10px;
+        padding:10px;text-align:center}
+  .chip .t{font-size:11px;color:var(--muted)}
+  .chip .n{font-size:18px;font-weight:600;font-variant-numeric:tabular-nums}
+  canvas{width:100%;height:150px;background:#0a1019;border:1px solid var(--edge);border-radius:10px}
+  .legend{display:flex;gap:16px;font-size:11px;color:var(--muted);margin-top:8px;justify-content:center}
+  .legend i{display:inline-block;width:11px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle}
+  .foot{font-size:11px;color:var(--muted);margin-top:10px;line-height:1.5}
+  button.reset{background:#1a2737;color:var(--txt);border:1px solid var(--edge);
+    border-radius:8px;padding:8px 12px;font-size:12px;cursor:pointer;width:100%}
+  button.reset:hover{border-color:var(--accent)}
+</style>
+</head>
+<body>
+<header>
+  <span class="dot"></span>
+  <h1>Distillation Column &mdash; Soft Sensor</h1>
+  <span class="tag" id="modeltag">model: &hellip;</span>
+  <span class="tag" id="acctag">accuracy: &hellip;</span>
+  <span class="tag">ethanol / water &bull; 30 trays</span>
+</header>
+
+<div class="wrap">
+  <!-- LEFT: controls -->
+  <section class="panel">
+    <h2>Process Controls</h2>
+    <div class="ctrl">
+      <label>Feed Flow <b><span id="v_feed">100</span> kmol/h</b></label>
+      <input id="feed_flow" type="range" min="40" max="160" step="1" value="100">
+      <div class="hint">Higher throughput loads the column &rarr; harder separation.</div>
+    </div>
+    <div class="ctrl">
+      <label>Reboiler Duty <b><span id="v_duty">1.00</span> &times;</b></label>
+      <input id="reboiler_duty" type="range" min="0.4" max="2.0" step="0.01" value="1.0">
+      <div class="hint">More boil-up &rarr; hotter bottom, sharper split.</div>
+    </div>
+    <div class="ctrl">
+      <label>Reflux Ratio (L/D) <b><span id="v_reflux">3.0</span></b></label>
+      <input id="reflux_ratio" type="range" min="0.8" max="8.0" step="0.1" value="3.0">
+      <div class="hint">Primary purity lever; sharpens the composition front.</div>
+    </div>
+    <div class="ctrl">
+      <label>Feed Composition <b><span id="v_feedx">0.40</span> x<sub>F</sub></b></label>
+      <input id="feed_x" type="range" min="0.10" max="0.60" step="0.01" value="0.40">
+      <div class="hint">Ethanol mole fraction entering the column.</div>
+    </div>
+    <div class="ctrl">
+      <label>Column Pressure <b><span id="v_press">760</span> mmHg</b></label>
+      <input id="pressure" type="range" min="680" max="840" step="1" value="760">
+    </div>
+    <button class="reset" id="reset">Reset to design point</button>
+    <div class="foot">
+      Drag a control and watch the <b>temperature wave</b> travel up the tower while the
+      soft sensor re-estimates purity instantly &mdash; long before the slow lab assay returns.
+    </div>
+  </section>
+
+  <!-- CENTER: tower -->
+  <section class="panel">
+    <h2>Column Tower &middot; Tray Temperatures</h2>
+    <div class="towerwrap">
+      <svg id="tower" viewBox="0 0 260 560" xmlns="http://www.w3.org/2000/svg"></svg>
+    </div>
+  </section>
+
+  <!-- RIGHT: readouts -->
+  <section class="panel">
+    <h2>Soft Sensor Readout</h2>
+    <div class="reado">
+      <div class="gauge soft">
+        <div class="k">Soft-Sensor Estimate (live)</div>
+        <div class="v"><span id="soft_v">--</span><span class="u"> %EtOH</span></div>
+      </div>
+      <div class="row">
+        <div class="gauge lab">
+          <div class="k">Lab Assay (delayed)</div>
+          <div class="v" style="font-size:30px"><span id="lab_v">--</span><span class="u"> %</span></div>
+          <div class="hint" id="lab_age">awaiting sample&hellip;</div>
+        </div>
+        <div class="gauge err">
+          <div class="k">|Error|</div>
+          <div class="v"><span id="err_v">--</span><span class="u"> %</span></div>
+        </div>
+      </div>
+
+      <div>
+        <div class="k" style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;margin-bottom:6px">Sensor Inputs (noisy)</div>
+        <div class="sens">
+          <div class="chip"><div class="t">T&#8321; top</div><div class="n"><span id="c_top">--</span>&deg;</div></div>
+          <div class="chip"><div class="t">T&#8321;&#8325; mid</div><div class="n"><span id="c_mid">--</span>&deg;</div></div>
+          <div class="chip"><div class="t">T&#8323;&#8320; bot</div><div class="n"><span id="c_bot">--</span>&deg;</div></div>
+        </div>
+      </div>
+
+      <div>
+        <div class="k" style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;margin:6px 0">Purity Tracking</div>
+        <canvas id="trend" width="640" height="150"></canvas>
+        <div class="legend">
+          <span><i style="background:var(--accent)"></i>Soft sensor</span>
+          <span><i style="background:var(--lab)"></i>Lab assay</span>
+          <span><i style="background:#54708c"></i>True X<sub>d</sub></span>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const SLIDERS = ["feed_flow","reboiler_duty","reflux_ratio","feed_x","pressure"];
+const DESIGN = {feed_flow:100, reboiler_duty:1.0, reflux_ratio:3.0, feed_x:0.40, pressure:760};
+const N = 30;
+
+let target = new Array(N).fill(85);   // steady-state target temps
+let curr   = new Array(N).fill(85);   // animated (laggy) temps
+let trueXd = 0.8;                      // current steady-state truth
+let labVal = null, labAge = 0;        // delayed lab assay
+let hist = [];                        // {soft, lab, truth}
+const MAXH = 160;
+
+// read sliders into an operating-point object
+function state(){
+  return {
+    feed_flow:+$("feed_flow").value,
+    reboiler_duty:+$("reboiler_duty").value,
+    reflux_ratio:+$("reflux_ratio").value,
+    feed_x:+$("feed_x").value,
+    pressure:+$("pressure").value,
+  };
+}
+function syncLabels(){
+  $("v_feed").textContent  = (+$("feed_flow").value).toFixed(0);
+  $("v_duty").textContent  = (+$("reboiler_duty").value).toFixed(2);
+  $("v_reflux").textContent= (+$("reflux_ratio").value).toFixed(1);
+  $("v_feedx").textContent = (+$("feed_x").value).toFixed(2);
+  $("v_press").textContent = (+$("pressure").value).toFixed(0);
+}
+
+// fetch steady-state target from backend
+let pending=false, dirty=false;
+async function refreshSteady(){
+  if(pending){dirty=true;return;}
+  pending=true;
+  try{
+    const r = await fetch("/api/steady",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify(state())});
+    const d = await r.json();
+    target = d.T_profile;
+    trueXd = d.xd_true;
+  }catch(e){/* keep last target */}
+  pending=false;
+  if(dirty){dirty=false;refreshSteady();}
+}
+
+// temperature color: 78C (cool, ethanol) -> 100C (hot, water)
+function tColor(t){
+  const f = Math.max(0,Math.min(1,(t-78)/(100-78)));
+  const h = 200 - 200*f;          // 200=cyan -> 0=red
+  return `hsl(${h},85%,${55-10*f}%)`;
+}
+
+// build the tower SVG once
+const tower=$("tower"); const trayEls=[];
+function buildTower(){
+  const x0=70,w=120,y0=40,h=480,th=h/N;
+  let svg="";
+  // shell
+  svg+=`<rect x="${x0-8}" y="${y0-18}" width="${w+16}" height="${h+36}" rx="14" fill="#0a1019" stroke="#26384d"/>`;
+  // condenser + reboiler stubs
+  svg+=`<rect x="${x0+w-2}" y="${y0-30}" width="46" height="16" rx="3" fill="#16222f" stroke="#26384d"/>`;
+  svg+=`<text x="${x0+w+44}" y="${y0-18}" fill="#8aa0b8" font-size="9">distillate</text>`;
+  svg+=`<rect x="${x0+w-2}" y="${y0+h+14}" width="46" height="16" rx="3" fill="#16222f" stroke="#26384d"/>`;
+  svg+=`<text x="${x0+w+44}" y="${y0+h+26}" fill="#8aa0b8" font-size="9">bottoms</text>`;
+  for(let i=0;i<N;i++){
+    const y=y0+i*th;
+    svg+=`<rect id="tray${i}" x="${x0}" y="${y+1}" width="${w}" height="${th-2}" fill="#26384d"/>`;
+  }
+  // sensor markers on trays 1,15,30 (index 0,14,29)
+  [[0,"T1"],[14,"T15"],[29,"T30"]].forEach(([i,lab])=>{
+    const y=y0+i*th+th/2;
+    svg+=`<circle cx="${x0-8}" cy="${y}" r="5" fill="#0b1018" stroke="#34d3ff" stroke-width="2"/>`;
+    svg+=`<text id="lbl${i}" x="${x0-18}" y="${y+3}" text-anchor="end" fill="#34d3ff" font-size="9" font-weight="600">${lab}</text>`;
+  });
+  svg+=`<text x="${x0+w/2}" y="${y0-24}" text-anchor="middle" fill="#8aa0b8" font-size="9">TOP (tray 1)</text>`;
+  svg+=`<text x="${x0+w/2}" y="${y0+h+40}" text-anchor="middle" fill="#8aa0b8" font-size="9">BOTTOM (tray 30)</text>`;
+  tower.innerHTML=svg;
+  for(let i=0;i<N;i++) trayEls[i]=$("tray"+i);
+}
+
+// soft-sensor call on the live (noisy) sensor temps
+let sPending=false;
+async function readSoftSensor(){
+  if(sPending) return;
+  const noise=()=>(Math.random()-0.5)*0.5;       // +/-0.25C thermocouple noise
+  const reading={
+    T_top:curr[0]+noise(), T_mid:curr[14]+noise(), T_bot:curr[29]+noise(),
+    pressure:+$("pressure").value+(Math.random()-0.5)*6,
+    reflux_ratio:+$("reflux_ratio").value,
+  };
+  $("c_top").textContent=reading.T_top.toFixed(2);
+  $("c_mid").textContent=reading.T_mid.toFixed(2);
+  $("c_bot").textContent=reading.T_bot.toFixed(2);
+  sPending=true;
+  try{
+    const r=await fetch("/api/soft_sensor",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify(reading)});
+    const d=await r.json();
+    const soft=d.xd_estimate;
+    $("soft_v").textContent=(soft*100).toFixed(2);
+    const err=Math.abs(soft - (labVal??trueXd))*100;
+    $("err_v").textContent=err.toFixed(2);
+    hist.push({soft, lab:labVal, truth:trueXd});
+    if(hist.length>MAXH) hist.shift();
+    drawTrend();
+  }catch(e){}
+  sPending=false;
+}
+
+// delayed lab assay: samples the truth slowly with lag (mimics GC turnaround)
+function updateLab(){
+  labAge++;
+  // new lab sample roughly every ~6 s, then it slowly equilibrates
+  if(labVal===null){ labVal=trueXd; labAge=0; }
+  // lab lags the truth heavily (slow analyser + transport delay)
+  labVal += (trueXd - labVal)*0.04;
+  if(labAge>30){ labVal=trueXd*(1+(Math.random()-0.5)*0.01); labAge=0; }   // fresh assay w/ small lab error
+  $("lab_v").textContent=(labVal*100).toFixed(2);
+  $("lab_age").textContent="sample age "+(labAge*0.4).toFixed(1)+" s";
+}
+
+// trend chart (hand-drawn canvas, no external libs)
+const cv=$("trend"), cx=cv.getContext("2d");
+function drawTrend(){
+  const W=cv.width,H=cv.height;
+  cx.clearRect(0,0,W,H);
+  // y-range fixed to a useful purity band
+  const lo=0.0, hi=0.95;
+  const Y=v=>H-8-((v-lo)/(hi-lo))*(H-18);
+  // gridlines
+  cx.strokeStyle="#1b2838"; cx.lineWidth=1; cx.font="9px Segoe UI";
+  cx.fillStyle="#5b708c";
+  [0.2,0.4,0.6,0.8].forEach(g=>{
+    cx.beginPath();cx.moveTo(28,Y(g));cx.lineTo(W-4,Y(g));cx.stroke();
+    cx.fillText((g*100).toFixed(0)+"%",2,Y(g)+3);
+  });
+  const series=(key,color,dash)=>{
+    cx.strokeStyle=color;cx.lineWidth=2;cx.setLineDash(dash||[]);
+    cx.beginPath();let started=false;
+    hist.forEach((p,i)=>{
+      const v=p[key]; if(v==null)return;
+      const x=28+(i/(MAXH-1))*(W-32);
+      if(!started){cx.moveTo(x,Y(v));started=true;}else cx.lineTo(x,Y(v));
+    });
+    cx.stroke();cx.setLineDash([]);
+  };
+  series("truth","#54708c",[4,3]);
+  series("lab","#b78cff");
+  series("soft","#34d3ff");
+}
+
+// animation loop: propagate temperature wave & recolor
+function animate(){
+  for(let i=0;i<N;i++){
+    // bottom trays respond slower -> wave climbs from where the disturbance enters
+    const tau = 0.18 - 0.12*(i/N);     // top fast, bottom slow
+    curr[i] += (target[i]-curr[i])*Math.max(0.03,tau);
+    const el=trayEls[i];
+    if(el){ el.setAttribute("fill",tColor(curr[i])); }
+  }
+}
+
+// wiring
+function onChange(){ syncLabels(); refreshSteady(); }
+SLIDERS.forEach(id=>$(id).addEventListener("input",onChange));
+$("reset").addEventListener("click",()=>{
+  for(const k in DESIGN) $(k).value=DESIGN[k];
+  onChange();
+});
+
+async function loadMeta(){
+  try{
+    const d=await (await fetch("/api/metadata")).json();
+    $("modeltag").textContent="model: "+d.model;
+    const m=d.metrics.selected;
+    $("acctag").textContent=`R² ${m.r2.toFixed(3)} · MAE ${(m.mae*100).toFixed(2)}%`;
+  }catch(e){}
+}
+
+buildTower(); syncLabels(); loadMeta(); refreshSteady();
+setInterval(animate,120);        // smooth tower animation
+setInterval(readSoftSensor,400); // live soft-sensor polling
+setInterval(updateLab,400);      // delayed lab clock

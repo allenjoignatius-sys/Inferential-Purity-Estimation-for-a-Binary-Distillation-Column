@@ -1,0 +1,28 @@
+{
+  "model": "SVR(rbf)",
+  "features": [
+    "T_top",
+    "T_mid",
+    "T_bot",
+    "pressure",
+    "reflux_ratio"
+  ],
+  "target": "Xd",
+  "n_samples": 4000,
+  "metrics": {
+    "svr": {
+      "mae": 0.01854,
+      "r2": 0.96695
+    },
+    "ridge": {
+      "mae": 0.02786,
+      "r2": 0.94151
+    },
+    "selected": {
+      "name": "SVR(rbf)",
+      "mae": 0.01854,
+      "r2": 0.96695
+    }
+  },
+  "azeotrope_cap": 0.894
+}
